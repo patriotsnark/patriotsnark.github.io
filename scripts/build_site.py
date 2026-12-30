@@ -4,6 +4,7 @@ import os
 import pathlib
 import re
 import shutil
+import subprocess
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "_site"
@@ -25,6 +26,12 @@ for f in sorted((ROOT / "logos").iterdir()):
 (OUT / "logos" / "index.json").write_text(json.dumps(logos))
 
 base = os.environ.get("BASE_URL", "").rstrip("/")
+base = re.sub(r"^http://(?=[^/]*github\.io)", "https://", base)
 page = (OUT / "index.html").read_text()
-(OUT / "index.html").write_text(page.replace("__BASE_URL__", base))
+page = page.replace("__BASE_URL__", base)
+if base:
+    page = page.replace("<!--base-->", f'<base href="{base}/">')
+(OUT / "index.html").write_text(page)
+if base:  # a page for every bank and section in both languages, so Google can find them
+    subprocess.run(["node", str(ROOT / "scripts" / "pages.mjs"), str(OUT), base], check=True)
 print(f"Built {len(FILES)} files and {len(logos)} logos for {base or 'local use'}.")
