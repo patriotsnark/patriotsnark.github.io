@@ -13,7 +13,7 @@ The site appears at `https://YOUR-NAME.github.io/YOUR-REPOSITORY/` about a minut
 
 ## Prices
 
-GitHub fetches prices from Yahoo Finance about every 10 minutes while IDX is open. Yahoo runs about 10 minutes behind the exchange, and GitHub sometimes starts scheduled jobs late, so expect prices 10 to 30 minutes old. Each reader's page checks for new prices every minute and recalculates P/E, P/B, dividend yield, returns and scores.
+Prices come from Yahoo Finance, Monday to Friday at 09:10 and 16:10 WIB, with a repeat run at 09:25 and 16:25. cron-job.org starts the workflow at those times, because GitHub's own schedule often runs hours late and is kept only as a safety net. Weekends and exchange holidays change nothing. Each reader's page checks for new prices every minute and recalculates P/E, P/B, dividend yield, returns and scores.
 
 - **Fresher prices:** create a free Cloudflare Worker, paste in `extras/worker.js`, and put its address in `config.js`. Prices are then about 10 to 12 minutes old whenever someone has the page open.
 - **Stock split:** a price that jumps more than 50% is held back and flagged in the Actions log, because the earnings per share in `data.js` must be adjusted first.
