@@ -4,6 +4,22 @@ const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [..
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const store = { get(k) { try { return localStorage.getItem('ps-' + k) } catch { return null } }, set(k, v) { try { localStorage.setItem('ps-' + k, v) } catch { } } };
 let lang = store.get('lang') || (/^id|^in/i.test(navigator.language || '') ? 'id' : 'en');
+
+/* Addresses. The published site has a real page for every bank and section, in English and under id/ in Indonesian
+   (scripts/pages.mjs writes them), because search engines ignore what comes after a #. Inside the code a page keeps its
+   short name, such as bank-bbca. Without a <base> tag (local copy) or in the Android app, # links are used. */
+const APP = /; wv\)/.test(navigator.userAgent || ''), ROOT = ($('base') || {}).href || '', PATHS = !!ROOT && !APP && location.href.startsWith(ROOT);
+if (ROOT && APP) $('base').remove();
+const link = (h, g = lang) => (g === 'id' ? 'id/' : '') + (h === 'home' || !h ? '' : h.replace(/^bank-/, 'bank/') + '/');
+const addr = (h, g) => PATHS ? ROOT + link(h, g) : '#' + h;
+const TABS = ['banks', 'compare', 'stocks', 'scores', 'method', 'contact'], known = h => !h || h === 'home' || TABS.includes(h) || EXP.some(e => e[0] === h) || h.startsWith('bank-') && !!by[h.slice(5).toUpperCase()];
+/* the short name in an address, or null when the address is not one of these pages */
+const parse = u => {
+  if (!u.href.startsWith(ROOT)) return null; const p = u.pathname.slice(new URL(ROOT).pathname.length).toLowerCase().replace(/(^|\/)index\.html$/, '$1').replace(/\/$/, ''), id = /^id(\/|$)/.test(p), h = p.replace(/^id(\/|$)/, '').replace(/^bank\//, 'bank-');
+  return known(h) ? { h: h || 'home', id } : null;
+};
+const here = () => { const h = decodeURIComponent(location.hash.slice(1)); if (!PATHS || h && known(h)) return h; const x = parse(location); return x ? x.h : '' };
+const relink = root => { if (!PATHS || !root.querySelectorAll) return; for (const a of [...(root.matches('a') ? [root] : []), ...$$('a', root)]) { const h = a.getAttribute('href'); if (h && h[0] === '#') a.setAttribute('href', addr(h.slice(1))) } };
 const L = (en, id) => lang === 'id' ? id : en;
 const YR = () => ['2021', '2022', '2023', '2024', '2025', L('Sep 2026', 'Sep 2026')];
 const NOW = 5;
@@ -287,7 +303,7 @@ ${line('px', [{ n: b.c, v: last.map(r => r[1]) }], last.map(r => mon(r[0])), x =
 <div class="g2"><div><h2>${L('Total assets', 'Total aset')}</h2>${cols(b.ta, tn)}</div><div><h2>${L('Net profit', 'Laba bersih')}</h2>${cols(b.ni, tn)}<p class="note">${L('The last bar covers the twelve months to September 2026.', 'Batang terakhir mencakup dua belas bulan sampai September 2026.')}</p></div></div>
 ${H}<h2>${L('Every ratio, every year', 'Semua rasio, semua tahun')}</h2><div class="scroll" tabindex="0"><table class="led yr"><thead><tr><th class="l">${L('Ratio', 'Rasio')}</th>${YR().map(y => `<th>${y}</th>`).join('')}</tr></thead>${grp.map(g => `<tbody><tr class="gp"><th class="l" colspan="7"><a href="#${g}">${en(g)}</a></th></tr>${Object.values(M).filter(m => m.g === g && !m.flat).map(m => `<tr><th scope="row" class="l">${nm(m.k)}</th>${YR().map((_, j) => `<td>${m.u(m.get(b, j))}</td>`).join('')}</tr>`).join('')}</tbody>`).join('')}</table></div>
 <h2>${L('Balance sheet and income, common size', 'Neraca dan laba rugi, common size')}</h2>${['a', 'l', 'i'].map(v => `<h3>${{ a: L('Where the money sits, share of assets', 'Penempatan dana, porsi terhadap aset'), l: L('Where the money comes from, share of assets', 'Sumber dana, porsi terhadap aset'), i: L('Where income goes, share of operating income', 'Ke mana pendapatan pergi, porsi terhadap pendapatan operasional') }[v]}</h3>${lgd(v)}${YR().map((y, j) => stack(`<b>${y}</b>`, share(b, v, j), v)).join('')}`).join('')}
-<p><a class="btn" data-act="addcmp" data-v="${b.c}" href="#compare">${L('Compare this bank', 'Bandingkan bank ini')}</a></p></section>`;
+<p><a class="btn" data-act="addcmp" data-v="${b.c}" href="#compare">${L('Compare this bank', 'Bandingkan bank ini')}</a></p>${b.st === 'unlisted' ? '' : `<p><a href="https://patriotsnark.github.io/idxmetrics/saham/${b.c.toLowerCase()}/">${L(`Valuation and fair value of ${b.c} shares on IDXMetrics`, `Valuasi dan nilai wajar saham ${b.c} di IDXMetrics`)}</a></p>`}</section>`;
   },
   explore(g) {
     if (g === 'common-size') return pages.common();
@@ -338,15 +354,44 @@ ${H}<h2>${L('Every ratio, every year', 'Semua rasio, semua tahun')}</h2><div cla
 const mon = ym => { const [y, m] = ym.split('-'); return L('Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec', 'Jan Feb Mar Apr Mei Jun Jul Agu Sep Okt Nov Des').split(' ')[+m - 1] + ' ' + y.slice(2) };
 const dir = l => l.length ? table('dir', l, [cBank(), { k: 'f', t: L('Founded', 'Berdiri'), v: b => b.f, f: b => b.f }, { k: 'ow', t: L('Main shareholder', 'Pemegang saham utama'), l: 1, v: b => { const n = b.own[0][0]; return typeof n === 'string' ? n : L(n[0], n[1]) }, f: b => { const [n, p] = b.own[0]; return `<span class="ownr">${esc(typeof n === 'string' ? n : L(n[0], n[1]))}${p == null ? '' : ' ' + pc(p, 1)}</span>` } }, { k: 'ta', t: L('Total assets', 'Total aset'), v: b => at(b.ta, NOW), f: b => tn(at(b.ta, NOW)) }, { k: 'inc', t: L('Operating income', 'Pendapatan operasional'), v: b => inc(b, NOW), f: b => tn(inc(b, NOW)) }, { k: 'ni', t: L('Net profit', 'Laba bersih'), v: b => at(b.ni, NOW), f: b => tn(at(b.ni, NOW)) }, { k: 'st', t: L('Status', 'Status'), l: 1, v: stt, f: stt }, { k: 'sc', t: L('Fundamental score', 'Skor fundamental'), v: b => score(b), f: b => `<b>${nf(score(b))}</b>` }], ['ta', -1]) + `<p class="note">${L('Income and profit cover the twelve months to September 2026.', 'Pendapatan dan laba mencakup dua belas bulan sampai September 2026.')}</p>` : none();
 
+/* page titles and descriptions, for the browser tab and for search results */
+const about = (p, a) => {
+  const n = B.length, x = {
+    home: ['', L(`Compare ${n} Indonesian banks on profitability, liquidity, efficiency, capital, asset quality and share performance. Free, in English and Indonesian.`, `Bandingkan kinerja ${n} bank di Indonesia: ROA, ROE, NIM, NPL, CAR, BOPO, skor kesehatan keuangan dan harga saham. Gratis dan diperbarui setiap hari bursa.`)],
+    banks: [L(`List of ${n} banks in Indonesia by assets`, `Daftar ${n} bank di Indonesia berdasarkan aset`), L('KBMI 1 to 4 banks with their assets, income, net profit, owners and fundamental score.', 'Daftar bank KBMI 1 sampai 4 beserta total aset, pendapatan, laba bersih, pemegang saham dan skor fundamental.')],
+    compare: [L('Compare Indonesian banks side by side', 'Bandingkan bank di Indonesia'), L('Put up to four Indonesian banks side by side on every ratio from 2021 to September 2026.', 'Bandingkan sampai empat bank di Indonesia untuk setiap rasio keuangan dari 2021 sampai September 2026.')],
+    stocks: [L('Indonesian bank shares: price, return and valuation', 'Saham bank di Indonesia: harga, return dan valuasi'), L('Share prices, returns, P/E, P/B and dividends of banks listed on the Indonesia Stock Exchange.', 'Harga saham, return, PER, PBV dan dividen bank yang tercatat di Bursa Efek Indonesia.')],
+    scores: [L('Indonesian bank ranking by financial strength', 'Peringkat bank di Indonesia berdasarkan kinerja keuangan'), L(`${n} Indonesian banks ranked on profitability, asset quality, capital, liquidity, efficiency, growth and stability.`, `Peringkat ${n} bank di Indonesia dari profitabilitas, kualitas aset, modal, likuiditas, efisiensi, pertumbuhan dan stabilitas.`)],
+    method: [L('How bank scores are calculated', 'Cara menghitung skor bank'), L('The ratios, weights, thresholds and data sources behind every PatriotSnark bank score.', 'Rasio, bobot, batas nilai dan sumber data di balik setiap skor bank PatriotSnark.')],
+    contact: [L('Contact Us', 'Kontak Kami'), L('Send questions, data corrections or suggestions to Patriot Snark.', 'Kirim pertanyaan, koreksi data, kritik atau saran ke Patriot Snark.')]
+  };
+  let t, d;
+  if (p === 'bank' && by[a]) {
+    const b = by[a], v = k => { const y = M[k].get(b, NOW); return y == null || !isFinite(y) ? null : `${k === 'npln' ? 'NPL net' : k === 'nplg' ? L('gross NPL', 'NPL gross') : k.toUpperCase()} ${plain(M[k].u(y))}` }, own = b.n.includes(b.s.replace(/^Bank /, '')), tick = b.st === 'unlisted' ? '' : b.c, full = own ? b.n + (tick ? ` (${tick})` : '') : `${b.s} (${b.n}${tick ? ', ' + tick : ''})`;
+    t = L(`${full}: ROA, NPL, CAR, BOPO and score`, `Kinerja ${full}: ROA, NPL, CAR, BOPO dan skor`);
+    d = L(`${b.n} as of September 2026: assets of `, `Kinerja keuangan ${b.n} per September 2026: total aset `) + names([plain(tn(at(b.ta, NOW))), ...['roa', 'roe', 'nim', 'nplg', 'car', 'bopo', 'ldr'].map(v), L(`score ${nf(headline(b))} out of 100`, `skor ${nf(headline(b))} dari 100`)].filter(Boolean)) + '.';
+  } else if (p === 'explore') {
+    const ks = Object.values(M).filter(m => m.g === a).map(m => plain(nm(m.k)));
+    t = a === 'common-size' ? L('Common-size accounts of Indonesian banks', 'Laporan keuangan common size bank di Indonesia') : L(`${en(a)} of Indonesian banks compared`, `${en(a)} bank di Indonesia`);
+    d = ks.length ? L(`${n} Indonesian banks compared on ${names(ks)}, 2021 to September 2026.`, `Perbandingan ${n} bank di Indonesia untuk ${names(ks)}, dari 2021 sampai September 2026.`) : L(`Balance sheets and income of ${n} Indonesian banks as percentages, 2021 to September 2026.`, `Neraca dan laba rugi ${n} bank di Indonesia dalam persentase, dari 2021 sampai September 2026.`);
+  } else [t, d] = x[p] || x.home;
+  return [t ? t + ' | PatriotSnark' : L(`PatriotSnark: ${n} Indonesian banks compared`, `PatriotSnark: perbandingan ${n} bank di Indonesia`), d];
+};
+
 /* ---------- router ---------- */
 const main = $('#main');
-const route = () => { const h = decodeURIComponent(location.hash.slice(1)); if (!h) return ['home']; if (h.startsWith('bank-')) return ['bank', h.slice(5).toUpperCase()]; if (EXP.some(e => e[0] === h)) return ['explore', h]; return pages[h] && !['bank', 'explore', 'common'].includes(h) ? [h] : ['home'] };
+const route = () => { const h = here(); if (!h) return ['home']; if (h.startsWith('bank-')) return ['bank', h.slice(5).toUpperCase()]; if (EXP.some(e => e[0] === h)) return ['explore', h]; return pages[h] && !['bank', 'explore', 'common'].includes(h) ? [h] : ['home'] };
 let lastKey = '';
 const render = (keep) => {
-  if (!B.length) return; const [p, a] = route(), key = p + (a || ''), fid = document.activeElement && document.activeElement.id, sx = $$('.scroll,.skyw', main).map(e => e.scrollLeft); charts = [];
-  main.innerHTML = pages[p](a); document.documentElement.lang = lang;
+  if (!B.length) return;
+  if (PATHS) { /* id/ addresses are always Indonesian; old # links move to their page */
+    const h = here() || 'home', x = parse(location), old = location.hash.length > 1; if (x && x.id) lang = 'id';
+    if (addr(h) !== location.href.split(/[?#]/)[0] || old) history.replaceState(0, '', addr(h));
+  }
+  fixLinks(); render.at = location.href; const [p, a] = route(), key = p + (a || ''), fid = document.activeElement && document.activeElement.id, sx = $$('.scroll,.skyw', main).map(e => e.scrollLeft); charts = [];
+  main.innerHTML = pages[p](a); document.documentElement.lang = lang; document.title = about(p, a)[0];
   $$('[data-en]').forEach(e => { e.textContent = e.dataset[lang] }); $$('[data-lang]').forEach(e => e.setAttribute('aria-pressed', e.dataset.lang === lang));
-  $$('#nav a').forEach(e => { const on = e.getAttribute('href') === '#' + (p === 'explore' ? a : p === 'bank' ? 'banks' : p); on ? e.setAttribute('aria-current', 'page') : e.removeAttribute('aria-current') });
+  $$('#nav a').forEach(e => { const on = (e.dataset.k ||= e.getAttribute('href').slice(1)) === (p === 'explore' ? a : p === 'bank' ? 'banks' : p); on ? e.setAttribute('aria-current', 'page') : e.removeAttribute('aria-current') });
   $('#exp').classList.toggle('on', p === 'explore'); 
   if (p === 'contact') { if (key !== lastKey && S.sent !== 'busy') { S.sent = ''; S.err = {} } drawC() }
   drawAll();
@@ -354,19 +399,28 @@ const render = (keep) => {
   else { $$('.scroll,.skyw', main).forEach((e, i) => { if (sx[i] != null) e.scrollLeft = sx[i] }); if (fid) { const f = document.getElementById(fid); f && f.focus({ preventScroll: true }) } }
   lastKey = key;
 };
-let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(drawAll, 120) }); addEventListener('hashchange', () => render());
+let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(drawAll, 120) }); 
+for (const t of ['popstate', 'hashchange']) addEventListener(t, () => { if (render.at !== location.href) render() });
+new MutationObserver(l => l.forEach(m => m.addedNodes.forEach(relink))).observe(document.body, { childList: true, subtree: true });
 
 /* ---------- actions ---------- */
 const num = s => { s = String(s).trim().replace(/%$/, ''); if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, '').replace(',', '.'); else if (/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(s)) s = s.replace(/,/g, ''); else s = s.replace(',', '.'); return s === '' ? NaN : Number(s) };
 document.addEventListener('click', async e => {
   const x = e.target.closest('[data-act],[data-lang],#burger'); const d = $('#exp'); if (d.open && !e.target.closest('#exp')) d.open = false; if (!x) return;
   if (x.id === 'burger') { const o = $('#nav').classList.toggle('open'); x.setAttribute('aria-expanded', o); return }
-  if (x.dataset.lang) { lang = x.dataset.lang; store.set('lang', lang); render(1); return }
+  if (x.dataset.lang) { const h = here() || 'home'; lang = x.dataset.lang; store.set('lang', lang); if (PATHS) { history.replaceState(0, '', addr(h)) } render(1); return }
   const v = x.dataset.v, a = x.dataset.act;
   if (a === 'kb') S.kb = +v; else if (a === 'metric') S.metric[route()[1]] = v; else if (a === 'yr') S.yr = +v; else if (a === 'csv') S.csv = v; else if (a === 'basis') S.basis = v; else if (a === 'rng') S.rng = +v; else if (a === 'resetw') S.W = { ...W0 };
   else if (a === 'sort') { const t = x.dataset.t, cur = $(`#t-${t} [aria-sort]:not([aria-sort=none]) button`), was = cur && cur.dataset.v === v ? cur.closest('th').getAttribute('aria-sort') : null; S.sort[t] = [v, was ? (was === 'ascending' ? -1 : 1) : (v === 'n' || v === 'ow' || v === 'st' ? 1 : -1)] }
   else if (a === 'addcmp') { if (!S.cmp.includes(v)) S.cmp = [v, ...S.cmp].filter(Boolean).slice(0, 4); return }
   const foc = [a, v, x.dataset.t]; render(1); const again = $$(`[data-act="${foc[0]}"]`).find(n => n.dataset.v === foc[1] && n.dataset.t === foc[2]); again && again.focus({ preventScroll: true });
+});
+/* links between pages load without a full refresh */
+const fixLinks = () => { for (const a of $$('header a, footer a')) if (a.dataset.k) a.setAttribute('href', addr(a.dataset.k)) };
+document.addEventListener('click', e => {
+  const a = e.target.closest('a[href]'); if (!PATHS || !a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || a.getAttribute('target')) return;
+  const u = new URL(a.getAttribute('href'), document.baseURI); if (u.hash || !parse(u)) return;
+  e.preventDefault(); if (u.href !== location.href) history.pushState(0, '', u.href); render();
 });
 document.addEventListener('change', e => { const k = e.target.dataset.chg; if (!k) return; if (k === 'own') S.own = e.target.value; else if (k === 'cmpM') S.cmpM = e.target.value; else if (k === 'cmp' || k === 'stk') { const i = +e.target.dataset.i, v = e.target.value, j = v ? S[k].indexOf(v) : -1; if (j >= 0 && j !== i) S[k][j] = S[k][i]; S[k][i] = v } render(1) });
 document.addEventListener('submit', e => { if (e.target.id === 'cf') { e.preventDefault(); sendC() } });
@@ -398,14 +452,15 @@ const poll = async () => {
 };
 
 /* ---------- boot ---------- */
+const setData = d => { B = d.filter(x => x.c); META = d.find(x => x.meta); B.forEach(b => { by[b.c] = b; if (b.sk) base[b.c] = b.sk.h }) };
 const start = async () => {
   const d = window.PS_DATA; if (!d) { main.innerHTML = `<section class="in sec"><p class="warn">${L('The bank data did not load. Refresh the page to try again.', 'Data bank gagal dimuat. Segarkan halaman untuk mencoba lagi.')}</p></section>`; return }
-  B = d.filter(x => x.c); META = d.find(x => x.meta); B.forEach(b => { by[b.c] = b; if (b.sk) base[b.c] = b.sk.h }); render();
+  setData(d); $$('header a, footer a').forEach(e => { if (e.getAttribute('href')[0] === '#') e.dataset.k = e.getAttribute('href').slice(1) || 'home' }); render();
   const [h, l] = await Promise.all([getJson('history.json').catch(() => null), getJson('logos/index.json').catch(() => null)]);
   if (h) for (const c in h) if (by[c] && by[c].sk && Array.isArray(h[c]) && h[c].length > 1) base[c] = h[c];
   if (l) for (const c in l) if (by[c] && /^[\w-]+\.(png|svg|webp|jpe?g)$/i.test(l[c])) logos[c] = 'logos/' + l[c];
   lay(); await poll(); render(1);
   setInterval(poll, Math.max(30, CFG.pollSeconds) * 1000); document.addEventListener('visibilitychange', poll);
 };
-start();
+start(); /* start */
 }
