@@ -1,7 +1,13 @@
 """Fetch IDX bank share prices and monthly history, then write prices.json and history.json.
 
-Standard library only. Source: Yahoo Finance chart data, about 10 minutes behind IDX.
-Exit code 0: files written. Exit code 1: too few quotes came back, files left untouched.
+Standard library only. Source: Yahoo Finance chart data.
+
+Timetable, Monday to Friday: 09:10 opening prices, 16:10 closing prices. Runs at 09:25 and
+16:25 repeat them, to catch a slow source and trades reported up to 16:15. The script reads
+when the Jakarta Composite last traded, so weekends, exchange holidays and repeated runs
+change nothing.
+
+Exit code 0: files written, or nothing new. Exit code 1: too few quotes came back, files left untouched.
 """
 import datetime as dt
 import json
@@ -11,7 +17,7 @@ import sys
 import time
 import urllib.request
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+ROOT = pathlib.Path(os.environ.get("SITE_ROOT", pathlib.Path(__file__).resolve().parent.parent))
 TICKERS = ("BBCA BBRI BMRI BBNI BNGA PNBN BRIS BTPN BNLI NISP BDMN BBTN MEGA BNII BJBR MAYA BJTM SDRA "
            "BTPS ARTO BBKP BBHI BBYB BBSI AGRO SUPA BSIM NOBU BANK").split()
 HOSTS = os.environ.get("QUOTE_HOSTS", "https://query1.finance.yahoo.com https://query2.finance.yahoo.com").split()
@@ -19,15 +25,18 @@ WIB = dt.timezone(dt.timedelta(hours=7))
 MIN_QUOTES = 20          # fewer than this and the run counts as failed
 MAX_JUMP = 0.5           # a move above 50% since the last file is a split or a bad tick, not a day's trade
 MONTHS = 61
+CLOSE = dt.time(15, 45)  # an index tick at or after this belongs to the closing session
+ENOUGH = dt.time(16, 5)  # from here on the clock says the closing auction is over
+SETTLE = dt.time(16, 20) # and from here on late reported trades are in too, so the figures are final
 
 
-def fetch(ticker):
+def fetch(ticker, market=".JK"):
     now = int(time.time())
     start = now - int(5.4 * 365.25 * 86400)
     error = None
     for attempt in range(3):
         for host in HOSTS:
-            url = f"{host}/v8/finance/chart/{ticker}.JK?interval=1mo&period1={start}&period2={now}"
+            url = f"{host}/v8/finance/chart/{ticker}{market}?interval=1mo&period1={start}&period2={now}"
             try:
                 req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
                 with urllib.request.urlopen(req, timeout=20) as r:
@@ -61,8 +70,48 @@ def load(name):
         return {}
 
 
+def stage(day, last, now):
+    """0 opening, 1 closing price, 2 closing price that is final."""
+    if now.date() > day:
+        return 2
+    if last < CLOSE or now.time() < ENOUGH:
+        return 0
+    return 2 if now.time() >= SETTLE else 1
+
+
+def expected(now):
+    """What a run at the fixed times should find. None at any other time."""
+    if now.weekday() < 5 and dt.time(9, 5) <= now.time() < dt.time(9, 20):
+        return now.date(), 0
+    if now.weekday() < 5 and ENOUGH <= now.time() < SETTLE:
+        return now.date(), 1
+    return None
+
+
+def clock():
+    return dt.datetime.fromtimestamp(float(os.environ.get("NOW", time.time())), WIB)
+
+
 def main():
-    old_rows = load("prices.json").get("rows", {})
+    old = load("prices.json")
+    for wait in range(6):  # the source can lag a little, so give it up to four minutes
+        try:
+            tick = dt.datetime.fromtimestamp(fetch("%5EJKSE", "")["meta"]["regularMarketTime"], WIB)
+        except RuntimeError as e:
+            print(f"::error::{e}. Keeping the previous prices.")
+            return 1
+        now = clock()
+        found, want = (tick.date(), stage(tick.date(), tick.time(), now)), expected(now)
+        if not want or found >= want or wait == 5:
+            break
+        time.sleep(float(os.environ.get("PAUSE", 48)))
+    if old.get("day"):
+        have = (dt.date.fromisoformat(old["day"]), old["stage"])
+        if found <= have:
+            print(f"Nothing new. Last trade on the exchange: {tick:%Y-%m-%d %H:%M} WIB.")
+            return 0
+
+    old_rows = old.get("rows", {})
     rows, history = dict(old_rows), load("history.json")
     good, problems = 0, []
     for ticker in TICKERS:
@@ -83,7 +132,7 @@ def main():
     if good < MIN_QUOTES:
         print(f"::error::Only {good} of {len(TICKERS)} quotes arrived. Keeping the previous prices.")
         return 1
-    out = {"source": "Yahoo Finance", "fetched": int(time.time()), "rows": rows}
+    out = {"source": "Yahoo Finance", "day": found[0].isoformat(), "stage": found[1], "fetched": int(now.timestamp()), "rows": rows}
     (ROOT / "prices.json").write_text(json.dumps(out, separators=(",", ":")) + "\n")
     (ROOT / "history.json").write_text("{\n" + ",\n".join(f'"{k}":{json.dumps(v, separators=(",", ":"))}' for k, v in history.items()) + "\n}\n")
     print(f"Updated {good} of {len(TICKERS)} shares.")
