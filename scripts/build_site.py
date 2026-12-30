@@ -14,6 +14,8 @@ shutil.rmtree(OUT, ignore_errors=True)
 (OUT / "logos").mkdir(parents=True)
 for name in FILES:
     shutil.copy(ROOT / name, OUT / name)
+for f in ROOT.glob("google*.html"):  # ownership check for Google Search Console, must stay online
+    shutil.copy(f, OUT / f.name)
 
 logos = {}
 for f in sorted((ROOT / "logos").iterdir()):
