@@ -1,62 +1,42 @@
 name: Site and prices
-
+# Fixed times, Monday to Friday 09:10 and 16:10 WIB: cron-job.org starts this workflow.
+# The schedule below is only a safety net, GitHub often starts it hours late.
 on:
   push:
     branches: [main]
   schedule:
-    - cron: "3-59/10 2-8 * * 1-5"
-    - cron: "3,13 9 * * 1-5"
-    - cron: "37 9 * * 1-5"
+    - cron: "12 2 * * 1-5"
+    - cron: "42 9,12,15 * * 1-5"
   workflow_dispatch:
-
 permissions:
   contents: write
   pages: write
   id-token: write
-
 concurrency:
   group: site
-  cancel-in-progress: false
-
 jobs:
-  deploy:
+  prices:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    timeout-minutes: 15
+    outputs:
+      go: ${{ steps.p.outputs.go }}
     steps:
       - uses: actions/checkout@v7
-
-      - name: Fetch prices
-        id: prices
-        continue-on-error: ${{ github.event.schedule != '37 9 * * 1-5' }}
-        run: python3 scripts/update_prices.py
-
-      - name: Save closing prices
-        if: github.event.schedule == '37 9 * * 1-5' && steps.prices.outcome == 'success'
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add prices.json history.json
-          git diff --cached --quiet || git commit -m "Closing prices $(TZ=Asia/Jakarta date +%F)"
-          git push
-
-      - uses: actions/configure-pages@v6
-        if: github.event_name != 'schedule' || steps.prices.outcome == 'success'
-        id: pages
-
-      - name: Build
-        if: github.event_name != 'schedule' || steps.prices.outcome == 'success'
-        env:
-          BASE_URL: ${{ steps.pages.outputs.base_url }}
-        run: python3 scripts/build_site.py
-
+      - id: p
+        run: bash scripts/update.sh
+  deploy:
+    needs: prices
+    if: needs.prices.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    environment: github-pages
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - id: c
+        uses: actions/configure-pages@v6
+      - run: BASE_URL="${{ steps.c.outputs.base_url }}" python3 scripts/build_site.py
       - uses: actions/upload-pages-artifact@v5
-        if: github.event_name != 'schedule' || steps.prices.outcome == 'success'
         with:
           path: _site
-
       - uses: actions/deploy-pages@v5
-        if: github.event_name != 'schedule' || steps.prices.outcome == 'success'
-        id: deployment
