@@ -32,7 +32,7 @@ Only you and people you add under **Settings > Collaborators**. Others can read 
 | `app.js` | Pages, charts, scoring |
 | `data.js` | Bank profiles, accounts and ratios, one bank per line. Update after each quarter's results |
 | `prices.json`, `history.json` | Written by the price job |
-| `config.js` | Where prices come from |
+| `config.js` | Where prices come from, and the public Web3Forms key for the contact form |
 | `logos/` | Drop in official logo files named by bank code, such as `BBCA.png` |
 | `scripts/`, `.github/workflows/` | The price job and the publishing job |
 

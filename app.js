@@ -12,7 +12,7 @@ const COL = ['var(--c1)', 'var(--c2)', 'var(--c3)', 'var(--c4)'];
 /* ---------- state ---------- */
 let B = [], by = {}, META = {};
 const W0 = { profit: 18, aq: 16, cap: 12, liq: 11, eff: 12, growth: 8, stab: 10, market: 13 };
-let S = { kb: 0, own: 'all', metric: {}, yr: NOW, sort: {}, cmp: ['BBCA', 'BBRI', 'BMRI', 'BBNI'], cmpM: 'roe', W: { ...W0 }, basis: 'fund', stk: ['BBCA', 'BBRI', 'BMRI', 'BBNI'], rng: 60, q: '', csv: 'a' };
+let S = { kb: 0, own: 'all', metric: {}, yr: NOW, sort: {}, cmp: ['BBCA', 'BBRI', 'BMRI', 'BBNI'], cmpM: 'roe', W: { ...W0 }, basis: 'fund', stk: ['BBCA', 'BBRI', 'BMRI', 'BBNI'], rng: 60, q: '', csv: 'a', msg: {}, err: {}, sent: '' };
 let live = null, logos = {};
 
 /* ---------- formats ---------- */
@@ -230,7 +230,36 @@ const names = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + L(' a
 
 const scoreRows = (list, basis) => `<ol class="rk">${list.map((b, i) => { const v = score(b, basis), ps = Object.keys(PIL).filter(p => basis === 'all' || p !== 'market').map(p => [p, pillar(b, p)]); return `<li><span class="no">${i + 1}</span>${bk(b)}<span class="pb">${ps.map(([p, x]) => `<i title="${pn(p)} ${x == null ? '' : nf(x)}"><b style="height:${x == null ? 0 : Math.max(3, x)}%"></b></i>`).join('')}</span><span class="sc">${nf(v)}<small>${band(v)}</small></span></li>` }).join('')}</ol>`;
 
+/* ---------- contact ----------
+   The message goes to Patriot Snark's inbox through Web3Forms, using the public access key in config.js.
+   Without a valid key the button opens the reader's own email instead. */
+const MAIL = 'patriot.snark1@gmail.com', FKEY = (String((window.PS_CONFIG || {}).formKey || '').match(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i) || [''])[0];
+const eml = () => L('Email', '<i>Email</i>');
+const sayC = () => ({ ok: [L('Message sent. Thank you for your feedback.', 'Pesan terkirim. Terima kasih atas masukannya.'), 'up'], no: [L(`The message was not sent. Check your connection and try again, or write to ${MAIL}.`, `Pesan belum terkirim. Periksa koneksi internet lalu coba lagi, atau tulis ke ${MAIL}.`), 'dn'] }[S.sent] || [FKEY ? L('Your message goes straight to Patriot Snark. It is delivered through the Web3Forms service.', 'Pesan langsung masuk ke Patriot Snark. Pengirimannya memakai layanan Web3Forms.') : '', '']);
+const errC = k => S.err[k] ? { name: [L('Enter your name.', 'Isi nama terlebih dahulu.')], reach: [L('Enter an email or phone number.', 'Isi <i>email</i> atau nomor telepon.'), L('Check this. For example name@email.com or +62 812 3456 7890.', 'Periksa kembali. Contohnya nama@email.com atau 0812 3456 7890.')], text: [L('Write a message.', 'Tulis pesan terlebih dahulu.')] }[k][S.err[k] - 1] : '';
+const drawC = () => { const f = $('#cf'); if (!f) return; ['name', 'reach', 'text'].forEach(k => { const p = $('#er-' + k); p.innerHTML = errC(k); p.hidden = !S.err[k]; $('#c-' + k).setAttribute('aria-invalid', !!S.err[k]) }); const b = $('#c-go'), [t, c] = sayC(); b.disabled = S.sent === 'busy'; b.textContent = S.sent === 'busy' ? L('Sending...', 'Mengirim...') : L('Send', 'Kirim'); const n = $('#c-say'); n.className = 'note ' + c; n.textContent = S.sent === 'busy' ? '' : t };
+const sendC = async () => {
+  if (S.sent === 'busy') return; const v = k => (S.msg[k] || '').trim(), to = v('reach'); S.err = {}; S.sent = '';
+  if (!v('name')) S.err.name = 1; if (!to) S.err.reach = 1; else if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(to) && !(/^[+()\d\s.-]+$/.test(to) && to.replace(/\D/g, '').length >= 8)) S.err.reach = 2; if (!v('text')) S.err.text = 1;
+  const bad = ['name', 'reach', 'text'].find(k => S.err[k]); if (bad) { drawC(); $('#c-' + bad).focus(); return }
+  const title = `PatriotSnark: ${L('message from', 'pesan dari')} ${v('name')}`;
+  if (!FKEY) { drawC(); location.href = `mailto:${MAIL}?subject=${encodeURIComponent(title)}&body=${encodeURIComponent([v('name'), v('org'), to, '', v('text')].join('\n').replace(/\r?\n/g, '\r\n'))}`; return }
+  S.sent = 'busy'; drawC(); const mail = to.includes('@'), stop = new AbortController(), tm = setTimeout(() => stop.abort(), 20000); let done = false;
+  try {
+    if (!$('#c-web').value) { // only bots fill in the hidden field
+      const q = await fetch('https://api.web3forms.com/submit', { method: 'POST', signal: stop.signal, headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ access_key: FKEY, subject: title, from_name: 'PatriotSnark', ...(mail ? { email: to } : {}), Nama: v('name'), Entitas: v('org') || '-', [mail ? 'Email Pengirim' : 'Nomor Telepon']: to, Pesan: v('text') }) });
+      done = q.ok && (await q.json()).success === true;
+    }
+  } catch { }
+  clearTimeout(tm); S.sent = done ? 'ok' : 'no'; if (done) { S.msg = {}; $$('#cf input, #cf textarea').forEach(e => { e.value = '' }) } drawC();
+};
+
 const pages = {
+  contact() {
+    const fd = (k, n, more, area) => `<div class="fd"><label for="c-${k}">${n}</label>${area ? `<textarea id="c-${k}" data-msg="${k}" rows="6" ${more}>${esc(S.msg[k])}</textarea>` : `<input id="c-${k}" data-msg="${k}" value="${esc(S.msg[k])}" ${more}>`}<p class="er" id="er-${k}" hidden></p></div>`;
+    return head(L('Contact Us', 'Kontak Kami'), L('Questions, data corrections, criticism or suggestions about PatriotSnark are welcome.', 'Sampaikan pertanyaan, koreksi data, kritik atau saran untuk PatriotSnark.')) + `<section class="in sec"><div class="g2 ct"><div><h2>Patriot Snark</h2><p>${eml()}: <a href="mailto:${MAIL}">${MAIL}</a></p></div>
+<form id="cf" novalidate>${fd('name', L('Name', 'Nama'), 'autocomplete="name" maxlength="100" aria-describedby="er-name"')}${fd('org', `${L('Organisation', 'Entitas')} <span>(${L('optional', 'opsional')})</span>`, 'autocomplete="organization" maxlength="120"')}${fd('reach', L('Email or phone number', '<i>Email</i> atau nomor telepon'), 'maxlength="120" aria-describedby="er-reach"')}${fd('text', L('Message, criticism or suggestion', 'Pesan, kritik atau saran'), 'maxlength="1500" aria-describedby="er-text"', 1)}<label class="hp" aria-hidden="true">Website<input id="c-web" tabindex="-1" autocomplete="off"></label><button class="btn" id="c-go" type="submit"></button><p class="note" id="c-say" role="status"></p></form></div></section>`;
+  },
   home() {
     const top = rank(B, b => score(b)), big = B.reduce((a, b) => a + (at(b.ta, NOW) || 0), 0), lst = rank(B.filter(listed), b => score(b, 'all'));
     const best = ['profit', 'aq', 'cap', 'liq', 'eff', 'stab'].map(p => [p, rank(B.filter(b => pillar(b, p) != null), b => pillar(b, p)).slice(0, 3)]);
@@ -319,6 +348,7 @@ const render = (keep) => {
   $$('[data-en]').forEach(e => { e.textContent = e.dataset[lang] }); $$('[data-lang]').forEach(e => e.setAttribute('aria-pressed', e.dataset.lang === lang));
   $$('#nav a').forEach(e => { const on = e.getAttribute('href') === '#' + (p === 'explore' ? a : p === 'bank' ? 'banks' : p); on ? e.setAttribute('aria-current', 'page') : e.removeAttribute('aria-current') });
   $('#exp').classList.toggle('on', p === 'explore'); 
+  if (p === 'contact') { if (key !== lastKey && S.sent !== 'busy') { S.sent = ''; S.err = {} } drawC() }
   drawAll();
   if (key !== lastKey && !keep) { $('#exp').open = false; $('#nav').classList.remove('open'); $('#burger').setAttribute('aria-expanded', 'false'); window.scrollTo(0, 0); if (p === 'home') { const s = $('.skyw'); s.scrollLeft = (s.scrollWidth - s.clientWidth) / 2 } }
   else { $$('.scroll,.skyw', main).forEach((e, i) => { if (sx[i] != null) e.scrollLeft = sx[i] }); if (fid) { const f = document.getElementById(fid); f && f.focus({ preventScroll: true }) } }
@@ -339,7 +369,8 @@ document.addEventListener('click', async e => {
   const foc = [a, v, x.dataset.t]; render(1); const again = $$(`[data-act="${foc[0]}"]`).find(n => n.dataset.v === foc[1] && n.dataset.t === foc[2]); again && again.focus({ preventScroll: true });
 });
 document.addEventListener('change', e => { const k = e.target.dataset.chg; if (!k) return; if (k === 'own') S.own = e.target.value; else if (k === 'cmpM') S.cmpM = e.target.value; else if (k === 'cmp' || k === 'stk') { const i = +e.target.dataset.i, v = e.target.value, j = v ? S[k].indexOf(v) : -1; if (j >= 0 && j !== i) S[k][j] = S[k][i]; S[k][i] = v } render(1) });
-document.addEventListener('input', e => { const t = e.target; if (t.id === 'q') { S.q = t.value; const q = t.value.toLowerCase(); $('#dir').innerHTML = dir(filt().filter(b => (b.n + b.s + b.c).toLowerCase().includes(q))); } else if (t.dataset.w) { S.W[t.dataset.w] = +t.value; t.previousElementSibling.textContent = t.value; clearTimeout(rz); rz = setTimeout(() => render(1), 160) } });
+document.addEventListener('submit', e => { if (e.target.id === 'cf') { e.preventDefault(); sendC() } });
+document.addEventListener('input', e => { const t = e.target; if (t.dataset.msg) S.msg[t.dataset.msg] = t.value; else if (t.id === 'q') { S.q = t.value; const q = t.value.toLowerCase(); $('#dir').innerHTML = dir(filt().filter(b => (b.n + b.s + b.c).toLowerCase().includes(q))); } else if (t.dataset.w) { S.W[t.dataset.w] = +t.value; t.previousElementSibling.textContent = t.value; clearTimeout(rz); rz = setTimeout(() => render(1), 160) } });
 addEventListener('keydown', e => { if (e.key === 'Escape') { $('#exp').open = false; $('#nav').classList.remove('open') } });
 
 /* ---------- prices ---------- */
